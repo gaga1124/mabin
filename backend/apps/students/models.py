@@ -236,6 +236,28 @@ class StudentStatusChange(models.Model):
         verbose_name='经办人'
     )
     
+    status = models.CharField(
+        '审批状态',
+        max_length=20,
+        choices=[
+            ('pending', '待审批'),
+            ('approved', '已批准'),
+            ('rejected', '已驳回'),
+        ],
+        default='approved'  # 默认已批准，除非是特定敏感操作
+    )
+    
+    approver = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='student_status_approvals',
+        verbose_name='审批人'
+    )
+    approval_comment = models.TextField('审批意见', blank=True)
+    approval_date = models.DateTimeField('审批时间', null=True, blank=True)
+    
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
     
     class Meta:

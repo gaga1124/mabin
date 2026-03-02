@@ -138,10 +138,14 @@
           <span>数据分析</span>
         </el-menu-item>
 
-        <el-menu-item index="/rbac" v-if="isAdmin">
-          <el-icon><Setting /></el-icon>
-          <span>权限管理</span>
-        </el-menu-item>
+        <el-sub-menu index="rbac" v-if="isAdmin">
+          <template #title>
+            <el-icon><Setting /></el-icon>
+            <span>权限管理</span>
+          </template>
+          <el-menu-item index="/rbac/users">用户管理</el-menu-item>
+          <el-menu-item index="/rbac/audit-logs">审计日志</el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
     
@@ -206,7 +210,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
@@ -218,7 +222,26 @@ const userStore = useUserStore()
 const notificationStore = useNotificationStore()
 const searchText = ref('')
 
-const isCollapse = ref(false)
+const isCollapse = ref(window.innerWidth < 1024)
+const windowWidth = ref(window.innerWidth)
+
+const updateWidth = () => {
+  windowWidth.value = window.innerWidth
+  if (windowWidth.value < 1024) {
+    isCollapse.value = true
+  } else {
+    isCollapse.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('resize', updateWidth)
+  notificationStore.fetchUnreadCount()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', updateWidth)
+})
 
 const isAdmin = computed(() => userStore.user?.role === 'admin' || userStore.user?.is_staff === true || userStore.user?.is_superuser === true)
 const isTeacher = computed(() => userStore.user?.role === 'teacher')
@@ -250,10 +273,6 @@ const handleCommand = (command) => {
     router.push('/login')
   }
 }
-
-onMounted(() => {
-  notificationStore.fetchUnreadCount()
-})
 </script>
 
 <style scoped>

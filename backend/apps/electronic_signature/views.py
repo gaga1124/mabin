@@ -9,11 +9,11 @@ from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q
 from django.http import FileResponse
 from django.utils import timezone
-from .models import ElectronicFile, DepartmentSignature, FileRecipient, SignatureOperationLog
+from .models import ElectronicFile, DepartmentSignature, FileRecipient, SignatureOperationLog, ElectronicFileVersion, Folder
 from .serializers import (
     ElectronicFileListSerializer, ElectronicFileDetailSerializer, ElectronicFileCreateSerializer,
     DepartmentSignatureSerializer, SignFileSerializer, SendFileSerializer, VerifyFileSerializer,
-    SignatureOperationLogSerializer
+    SignatureOperationLogSerializer, FolderSerializer
 )
 
 
@@ -89,6 +89,26 @@ class DepartmentSignatureViewSet(viewsets.ModelViewSet):
         return response
 
 
+class FolderViewSet(viewsets.ModelViewSet):
+    """文件夹视图集"""
+    permission_classes = [IsAuthenticated]
+    serializer_class = FolderSerializer
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name']
+    ordering_fields = ['created_at', 'name']
+    ordering = ['name']
+
+    def get_queryset(self):
+        user = self.request.user
+        if hasattr(user, 'department') and user.department:
+            user_departments = user.department.all()
+            return Folder.objects.filter(department__in=user_departments)
+        return Folder.objects.none()
+
+    def perform_create(self, serializer):
+        serializer.save(creator=self.request.user)
+
+
 class ElectronicFileViewSet(viewsets.ModelViewSet):
     """电子文件视图集"""
     permission_classes = [IsAuthenticated]
@@ -99,7 +119,7 @@ class ElectronicFileViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        # 获取用户所在部门的文件 + 发送给用户的文件
+        # 后端权限校验：获取用户所在部门的文件 + 发送给用户的文件
         if hasattr(user, 'department') and user.department:
             user_departments = user.department.all()
             queryset = ElectronicFile.objects.filter(
@@ -109,6 +129,11 @@ class ElectronicFileViewSet(viewsets.ModelViewSet):
         else:
             # 如果用户没有部门，只返回发送给用户的文件
             queryset = ElectronicFile.objects.filter(recipients__recipient=user)
+        
+        # 增加文件夹过滤
+        folder_id = self.request.query_params.get('folder')
+        if folder_id:
+            queryset = queryset.filter(folder_id=folder_id)
         
         return queryset
     
@@ -125,13 +150,164 @@ class ElectronicFileViewSet(viewsets.ModelViewSet):
         if response.status_code == 201:
             file_id = response.data.get('id')
             file = ElectronicFile.objects.get(id=file_id)
+            
+            # 创建初始版本
+            ElectronicFileVersion.objects.create(
+                file=file,
+                version_number=1,
+                file_obj=file.file,
+                file_name=file.file_name,
+                file_size=file.file_size,
+                uploader=request.user,
+                comment='初始版本'
+            )
+            
             log_operation(
                 request, 
                 'upload', 
                 file=file,
-                details={'file_name': file.file_name}
+                details={'file_name': file.file_name, 'version': 1}
             )
         return response
+
+    @action(detail=False, methods=['post'])
+    def create_from_chunked(self, request):
+        """从分片上传任务创建电子文件"""
+        upload_id = request.data.get('upload_id')
+        title = request.data.get('title')
+        description = request.data.get('description', '')
+        department_id = request.data.get('department_id')
+        
+        if not all([upload_id, title, department_id]):
+            return Response({'error': '缺少必要参数'}, status=400)
+            
+        from apps.utils.models import ChunkedUpload
+        try:
+            upload = ChunkedUpload.objects.get(upload_id=upload_id, user=request.user, status='completed')
+        except ChunkedUpload.DoesNotExist:
+            return Response({'error': '分片上传任务不存在或未完成'}, status=404)
+            
+        # 从临时路径获取合并后的文件
+        from django.core.files import File
+        import os
+        
+        # 这里的路径是在 utils.views.complete 中生成的
+        temp_file_name = f"merged_{upload.upload_id}_{upload.file_name}"
+        from django.core.files.storage import default_storage
+        temp_file_path = os.path.join(default_storage.location, 'temp_merged', temp_file_name)
+        
+        if not os.path.exists(temp_file_path):
+            return Response({'error': '合并后的临时文件不存在'}, status=404)
+            
+        try:
+            with open(temp_file_path, 'rb') as f:
+                django_file = File(f, name=upload.file_name)
+                
+                # 创建电子文件记录
+                file = ElectronicFile.objects.create(
+                    title=title,
+                    description=description,
+                    file=django_file,
+                    department_id=department_id,
+                    uploader=request.user,
+                    file_name=upload.file_name,
+                    file_size=upload.file_size,
+                    status='draft'
+                )
+                
+                # 创建初始版本
+                ElectronicFileVersion.objects.create(
+                    file=file,
+                    version_number=1,
+                    file_obj=file.file,
+                    file_name=file.file_name,
+                    file_size=file.file_size,
+                    uploader=request.user,
+                    comment='分片上传初始版本'
+                )
+                
+                log_operation(
+                    request, 
+                    'upload', 
+                    file=file,
+                    details={'file_name': file.file_name, 'version': 1, 'is_chunked': True}
+                )
+                
+            # 清理临时文件
+            os.remove(temp_file_path)
+            
+            serializer = ElectronicFileDetailSerializer(file, context={'request': request})
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': f'创建文件记录失败: {str(e)}'}, status=500)
+    
+    @action(detail=True, methods=['post'])
+    def new_version(self, request, pk=None):
+        """上传新版本"""
+        file = self.get_object()
+        new_file_obj = request.FILES.get('file')
+        comment = request.data.get('comment', '')
+        
+        if not new_file_obj:
+            return Response({'error': '请上传文件'}, status=400)
+            
+        # 获取最新版本号
+        last_version = file.versions.first()
+        next_version_number = (last_version.version_number + 1) if last_version else 1
+        
+        # 创建新版本记录
+        version = ElectronicFileVersion.objects.create(
+            file=file,
+            version_number=next_version_number,
+            file_obj=new_file_obj,
+            file_name=new_file_obj.name,
+            file_size=new_file_obj.size,
+            uploader=request.user,
+            comment=comment
+        )
+        
+        # 更新主文件对象
+        file.file = version.file_obj
+        file.file_name = version.file_name
+        file.file_size = version.file_size
+        file.status = 'draft'  # 新版本重置为草稿
+        file.save()
+        
+        log_operation(
+            request, 
+            'upload', 
+            file=file,
+            details={'file_name': file.file_name, 'version': next_version_number, 'is_new_version': True}
+        )
+        
+        return Response(ElectronicFileDetailSerializer(file, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'])
+    def revert_to_version(self, request, pk=None):
+        """回滚到指定版本"""
+        file = self.get_object()
+        version_id = request.data.get('version_id')
+        
+        try:
+            version = file.versions.get(id=version_id)
+        except ElectronicFileVersion.DoesNotExist:
+            return Response({'error': '指定版本不存在'}, status=404)
+            
+        # 更新主文件对象为该版本内容
+        file.file = version.file_obj
+        file.file_name = version.file_name
+        file.file_size = version.file_size
+        file.status = 'draft'  # 回滚后重置为草稿
+        file.save()
+        
+        log_operation(
+            request, 
+            'revoke', # 借用revoke表示回滚
+            file=file,
+            details={'revert_to_version': version.version_number}
+        )
+        
+        return Response(ElectronicFileDetailSerializer(file, context={'request': request}).data)
     
     @action(detail=True, methods=['post'])
     def sign(self, request, pk=None):

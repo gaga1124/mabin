@@ -308,7 +308,7 @@ class StudentStatusChangeViewSet(viewsets.ModelViewSet):
     serializer_class = StudentStatusChangeSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['student', 'change_type']
+    filterset_fields = ['student', 'change_type', 'status']
     search_fields = ['student__student_id', 'student__user__real_name', 'document_no', 'reason']
     ordering_fields = ['change_date', 'created_at']
     ordering = ['-change_date']
@@ -325,7 +325,48 @@ class StudentStatusChangeViewSet(viewsets.ModelViewSet):
         return queryset
     
     def perform_create(self, serializer):
-        serializer.save(operator=self.request.user)
+        change_type = self.request.data.get('change_type')
+        # 对于休学、退学、转学等敏感操作，默认设为待审批
+        status = 'approved'
+        if change_type in ['suspend', 'withdraw', 'transfer_out']:
+            status = 'pending'
+            
+        serializer.save(
+            operator=self.request.user,
+            status=status
+        )
+
+    @action(detail=True, methods=['post'])
+    def approve(self, request, pk=None):
+        """审批学籍变动"""
+        record = self.get_object()
+        action_type = request.data.get('action')  # 'approve' or 'reject'
+        comment = request.data.get('comment', '')
+        
+        if not (request.user.is_staff or request.user.is_superuser):
+            return Response({'error': '无权审批学籍变动'}, status=403)
+            
+        if action_type == 'approve':
+            from django.utils import timezone
+            record.status = 'approved'
+            record.approver = request.user
+            record.approval_comment = comment
+            record.approval_date = timezone.now()
+            record.save()
+            
+            # TODO: 如果有同步更新学生档案状态的需求，可以在这里实现
+            # 如：record.student.status = record.to_status
+            
+        elif action_type == 'reject':
+            record.status = 'rejected'
+            record.approver = request.user
+            record.approval_comment = comment
+            record.save()
+        else:
+            return Response({'error': '无效的操作类型'}, status=400)
+            
+        serializer = self.get_serializer(record)
+        return Response(serializer.data)
 
 
 class ArchiveViewLogViewSet(viewsets.ReadOnlyModelViewSet):

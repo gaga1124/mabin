@@ -160,6 +160,37 @@
           </div>
         </div>
 
+        <div v-if="file.versions && file.versions.length > 0" class="versions-section">
+          <el-divider />
+          <h4 class="section-title">
+            <el-icon><Files /></el-icon>
+            版本历史
+          </h4>
+          <el-table :data="file.versions" style="width: 100%" size="small">
+            <el-table-column prop="version_number" label="版本" width="70">
+              <template #default="{ row }">
+                V{{ row.version_number }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="file_name" label="文件名" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="uploader_name" label="上传人" width="100" />
+            <el-table-column prop="created_at" label="上传时间" width="160" />
+            <el-table-column prop="comment" label="备注" show-overflow-tooltip />
+            <el-table-column label="操作" width="120" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="handleDownloadVersion(row)">下载</el-button>
+                <el-button 
+                  v-if="file.status === 'draft' && row.version_number !== file.versions[0].version_number" 
+                  link type="warning" 
+                  @click="handleRevert(row)"
+                >
+                  回滚
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
         <div v-if="file.file && isImage(file.file_name)" class="file-preview-section">
           <el-divider />
           <h4 class="section-title">
@@ -182,7 +213,7 @@
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, CircleCheck, Stamp, Clock, User, View, Document, Picture, Files } from '@element-plus/icons-vue'
 import api from '@/utils/api'
 
@@ -248,6 +279,33 @@ const handleDownload = async () => {
     ElMessage.error('下载失败')
   } finally {
     downloadLoading.value = false
+  }
+}
+
+const handleDownloadVersion = (version) => {
+  window.open(version.file_obj, '_blank')
+}
+
+const handleRevert = async (version) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要回滚到版本 V${version.version_number} 吗？当前草稿内容将被覆盖。`,
+      '版本回滚确认',
+      { type: 'warning' }
+    )
+    loading.value = true
+    await api.post(`/electronic-signature/files/${file.value.id}/revert_to_version/`, {
+      version_id: version.id
+    })
+    ElMessage.success('已回滚到指定版本')
+    fetchFileDetail()
+    emit('refresh')
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('回滚失败')
+    }
+  } finally {
+    loading.value = false
   }
 }
 

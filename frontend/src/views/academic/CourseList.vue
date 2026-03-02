@@ -66,6 +66,9 @@
       </div>
 
       <el-table :data="courses" v-loading="loading" border stripe style="width: 100%">
+        <template #empty>
+          <el-empty description="暂无课程数据" />
+        </template>
         <el-table-column prop="course_code" label="课程代码" width="120" />
         <el-table-column prop="name" label="课程名称" min-width="180" show-overflow-tooltip />
         <el-table-column prop="credit" label="学分" width="80" align="center" />

@@ -267,6 +267,27 @@ const getPriorityType = (priority) => {
   margin-bottom: 32px;
 }
 
+@media (max-width: 1200px) {
+  .stats-section {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .stats-section {
+    grid-template-columns: 1fr;
+  }
+  .info-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .info-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .stat-card {
   background: white;
   border-radius: 16px;

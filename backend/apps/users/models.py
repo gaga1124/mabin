@@ -33,6 +33,11 @@ class User(AbstractUser):
     updated_at = models.DateTimeField('更新时间', auto_now=True)
     last_login = models.DateTimeField('最后登录', null=True, blank=True)
     
+    # 安全设置
+    failed_login_attempts = models.PositiveIntegerField('登录失败次数', default=0)
+    is_locked = models.BooleanField('是否被锁定', default=False)
+    locked_until = models.DateTimeField('锁定截止时间', null=True, blank=True)
+    
     class Meta:
         db_table = 'users'
         verbose_name = '用户'

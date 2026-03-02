@@ -7,6 +7,10 @@
           <span class="card-title-sub">管理教师账号及基本信息</span>
         </div>
         <div class="header-actions">
+          <el-button type="danger" :disabled="selectedIds.length === 0" @click="handleBulkDelete">
+            <el-icon class="btn-icon"><Delete /></el-icon>
+            <span>批量删除</span>
+          </el-button>
           <el-button type="primary" @click="handleAdd">
             <el-icon class="btn-icon"><Plus /></el-icon>
             <span>新增教师</span>
@@ -34,7 +38,15 @@
       </el-form>
     </div>
     
-    <el-table :data="teachers" v-loading="loading" style="width: 100%" size="small" border>
+    <el-table 
+      :data="teachers" 
+      v-loading="loading" 
+      style="width: 100%" 
+      size="small" 
+      border
+      @selection-change="handleSelectionChange"
+    >
+      <el-table-column type="selection" width="55" />
       <el-table-column prop="employee_id" label="工号" width="120">
          <template #default="{ row }">
            {{ row.profile?.employee_id || row.employee_id }}
@@ -186,13 +198,48 @@ T002,李四,教授,13900139000,lisi@school.edu,110101199002021234"
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Upload, UploadFilled, Download } from '@element-plus/icons-vue'
+import { Plus, Upload, UploadFilled, Download, Delete } from '@element-plus/icons-vue'
 import * as XLSX from 'xlsx'
 import api from '@/utils/api'
 
 const loading = ref(false)
 const teachers = ref([])
 const departments = ref([])
+const selectedIds = ref([])
+
+const handleSelectionChange = (selection) => {
+  selectedIds.value = selection.map(item => item.id)
+}
+
+const handleBulkDelete = async () => {
+  if (selectedIds.value.length === 0) return
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要批量删除选中的 ${selectedIds.value.length} 名教师吗？这将同时删除其账号且无法恢复。`,
+      '批量删除确认',
+      {
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+    
+    loading.value = true
+    await api.post('/users/teachers/bulk_delete/', { ids: selectedIds.value })
+    ElMessage.success('批量删除成功')
+    selectedIds.value = []
+    fetchTeachers()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('批量删除失败:', error)
+      ElMessage.error(error.response?.data?.error || '批量删除失败')
+    }
+  } finally {
+    loading.value = false
+  }
+}
 
 const filters = reactive({
   real_name: '',
@@ -390,6 +437,21 @@ const handleBulkAdd = () => {
 }
 
 const handleFileChange = (file) => {
+  // 文件校验
+  const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls')
+  const isLt5M = file.size / 1024 / 1024 < 5
+  
+  if (!isExcel) {
+    ElMessage.error('只能上传 Excel 文件 (.xlsx, .xls)')
+    fileList.value = []
+    return
+  }
+  if (!isLt5M) {
+    ElMessage.error('文件大小不能超过 5MB')
+    fileList.value = []
+    return
+  }
+
   const reader = new FileReader()
   reader.onload = (e) => {
     try {

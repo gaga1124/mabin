@@ -8,10 +8,24 @@ from datetime import datetime
 
 User = get_user_model()
 
+import logging
+from django.db import transaction
+
+logger = logging.getLogger(__name__)
+
 class Command(BaseCommand):
     help = '创建测试用户及关联数据'
 
     def handle(self, *args, **options):
+        try:
+            with transaction.atomic():
+                self.create_data()
+            self.stdout.write(self.style.SUCCESS("所有测试数据添加完成！"))
+        except Exception as e:
+            logger.error(f"创建测试数据失败: {str(e)}")
+            self.stderr.write(self.style.ERROR(f"创建测试数据失败: {str(e)}"))
+
+    def create_data(self):
         # 1. 创建部门
         dept, _ = Department.objects.get_or_create(code='cs_dept', defaults={'name': '计算机科学系'})
         

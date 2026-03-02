@@ -62,6 +62,45 @@ class GradeSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'recorded_at', 'updated_at']
 
+    def validate_score(self, value):
+        if value is not None:
+            if value < 0:
+                raise serializers.ValidationError("成绩不能为负数")
+            if value > 100:
+                raise serializers.ValidationError("成绩不能超过100分")
+        return value
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get('request')
+        user = request.user if request else None
+        
+        if user:
+            # 数据脱敏逻辑
+            # 1. 超级管理员和管理员可以查看全量数据
+            if user.is_superuser or user.has_role('admin'):
+                return ret
+            
+            # 2. 教师只能查看自己教授课程的成绩，或者自己录入的成绩
+            if user.has_role('teacher'):
+                if instance.course.teacher == user or instance.teacher == user:
+                    return ret
+                # 如果是该学生的辅导员，也可以查看
+                if instance.student.counselor == user:
+                    return ret
+            
+            # 3. 学生只能查看自己的成绩
+            if user.has_role('student'):
+                if instance.student.user == user:
+                    return ret
+            
+            # 其他情况：脱敏处理（隐藏分数值，仅保留脱敏后的展示）
+            ret['score'] = '***'
+            ret['grade_point'] = '***'
+            ret['remark'] = '无权查看详情'
+            
+        return ret
+
 
 class StudentStatusSerializer(serializers.ModelSerializer):
     """学籍状态序列化器"""
@@ -165,3 +204,11 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
             'file', 'content', 'submitted_at', 'is_late', 'score', 'feedback', 'status', 'status_display'
         ]
         read_only_fields = ['id', 'submitted_at', 'is_late']
+
+    def validate_score(self, value):
+        if value is not None:
+            if value < 0:
+                raise serializers.ValidationError("成绩不能为负数")
+            if value > 100:
+                raise serializers.ValidationError("成绩不能超过100分")
+        return value

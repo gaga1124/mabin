@@ -178,3 +178,48 @@ class UserPosition(models.Model):
     
     def __str__(self):
         return f"{self.user.real_name} - {self.department.name} - {self.get_position_code_display()}"
+
+
+class OperationAuditLog(models.Model):
+    """全局操作审计日志"""
+    ACTION_CHOICES = [
+        ('create', '创建'),
+        ('update', '更新'),
+        ('delete', '删除'),
+        ('login', '登录'),
+        ('logout', '登出'),
+        ('export', '导出'),
+        ('upload', '上传'),
+        ('download', '下载'),
+        ('approve', '审批'),
+        ('reject', '驳回'),
+        ('other', '其他'),
+    ]
+    
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='audit_logs',
+        verbose_name='操作人'
+    )
+    module = models.CharField('功能模块', max_length=100)
+    action = models.CharField('操作类型', max_length=20, choices=ACTION_CHOICES)
+    description = models.TextField('操作描述')
+    path = models.CharField('请求路径', max_length=255, blank=True)
+    method = models.CharField('请求方法', max_length=10, blank=True)
+    ip_address = models.GenericIPAddressField('IP地址', null=True, blank=True)
+    user_agent = models.TextField('浏览器代理', blank=True)
+    status_code = models.IntegerField('响应状态码', null=True, blank=True)
+    payload = models.JSONField('请求负载', null=True, blank=True)
+    response_data = models.JSONField('响应数据', null=True, blank=True)
+    created_at = models.DateTimeField('操作时间', auto_now_add=True)
+
+    class Meta:
+        db_table = 'rbac_audit_logs'
+        verbose_name = '审计日志'
+        verbose_name_plural = '审计日志'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.user.real_name if self.user else 'Unknown'} - {self.module} - {self.get_action_display()}"

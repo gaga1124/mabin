@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Department, Role, Permission, RolePermission, UserRole, UserPosition
+from .models import Department, Role, Permission, RolePermission, UserRole, UserPosition, OperationAuditLog
 from apps.users.serializers import UserSerializer
 
 
@@ -80,3 +80,18 @@ class UserPositionSerializer(serializers.ModelSerializer):
             'id', 'user', 'user_info', 'department', 'department_name',
             'position_code', 'position_name', 'is_main', 'created_at', 'updated_at'
         ]
+
+
+class OperationAuditLogSerializer(serializers.ModelSerializer):
+    """审计日志序列化器"""
+    user_name = serializers.CharField(source='user.real_name', read_only=True)
+    action_display = serializers.CharField(source='get_action_display', read_only=True)
+    
+    class Meta:
+        model = OperationAuditLog
+        fields = [
+            'id', 'user', 'user_name', 'module', 'action', 'action_display',
+            'description', 'path', 'method', 'ip_address', 'user_agent',
+            'status_code', 'payload', 'response_data', 'created_at'
+        ]
+        read_only_fields = ['created_at']

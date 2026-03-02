@@ -20,7 +20,7 @@ python manage.py collectstatic --noinput
 
 # 初始化数据
 echo "初始化数据..."
-python scripts/init_data.py
+python manage.py init_data
 
 # 重启服务（如果使用systemd）
 # sudo systemctl restart college-oa

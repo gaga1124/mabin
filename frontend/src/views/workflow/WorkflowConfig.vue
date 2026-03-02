@@ -10,7 +10,9 @@
     </el-card>
 
     <div class="actions">
-      <el-button type="primary" @click="handleAddNode" style="margin-bottom: 20px">添加节点</el-button>
+      <el-button type="primary" @click="handleAddNode">添加节点</el-button>
+      <el-button type="success" @click="handleSaveAll" :loading="saving">保存配置</el-button>
+      <el-button @click="fetchNodes">重置</el-button>
     </div>
     
     <el-table :data="nodes" style="width: 100%">
@@ -139,6 +141,7 @@ const users = ref([])
 const roles = ref([])
 const nodeDialogVisible = ref(false)
 const editingNode = ref(null)
+const saving = ref(false)
 
 const conditionTemplate = ref('')
 
@@ -256,7 +259,7 @@ const handleEdit = (row) => {
   nodeDialogVisible.value = true
 }
 
-const handleSaveNode = async () => {
+const handleSaveNode = () => {
   if (nodeForm.approver_type === 'user' && !nodeForm.approver_user) {
     ElMessage.warning('请选择审批用户')
     return
@@ -266,40 +269,58 @@ const handleSaveNode = async () => {
     return
   }
 
+  const data = {
+    ...nodeForm,
+    id: editingNode.value ? editingNode.value.id : Date.now(), // 临时 ID
+    approver_user_name: nodeForm.approver_type === 'user' ? users.value.find(u => u.id === nodeForm.approver_user)?.real_name : '',
+    approver_role_name: nodeForm.approver_type === 'role' ? roles.value.find(r => r.id === nodeForm.approver_role)?.name : '',
+    approver_type_display: getApproverTypeDisplay(nodeForm.approver_type)
+  }
+
+  if (editingNode.value) {
+    const index = nodes.value.findIndex(n => n.id === editingNode.value.id)
+    if (index !== -1) nodes.value[index] = data
+  } else {
+    nodes.value.push(data)
+  }
+  
+  // 按顺序排序
+  nodes.value.sort((a, b) => a.order - b.order)
+  
+  nodeDialogVisible.value = false
+}
+
+const getApproverTypeDisplay = (type) => {
+  const map = {
+    'user': '指定用户',
+    'role': '指定角色',
+    'department_leader': '部门负责人',
+    'creator': '创建人'
+  }
+  return map[type] || type
+}
+
+const handleSaveAll = async () => {
+  saving.value = true
   try {
-    const url = editingNode.value
-      ? `/workflow/nodes/${editingNode.value.id}/`
-      : `/workflow/nodes/`
-    
-    const method = editingNode.value ? 'put' : 'post'
-    
-    // 清理无关数据
-    const data = {
-      ...nodeForm,
-      workflow: props.workflowId
-    }
-    
-    if (data.approver_type !== 'user') data.approver_user = null
-    if (data.approver_type !== 'role') data.approver_role = null
-    
-    await api[method](url, data)
-    ElMessage.success('保存成功')
-    nodeDialogVisible.value = false
+    await api.post(`/workflow/${props.workflowId}/bulk_update_nodes/`, {
+      nodes: nodes.value.map((node, index) => ({
+        ...node,
+        order: index, // 强制按当前表格顺序保存
+        id: typeof node.id === 'string' || node.id > 1000000000000 ? undefined : node.id // 过滤临时 ID
+      }))
+    })
+    ElMessage.success('配置已保存到云端')
     fetchNodes()
   } catch (error) {
     ElMessage.error('保存失败')
-    console.error(error)
+  } finally {
+    saving.value = false
   }
 }
 
-const handleDelete = async (row) => {
-  try {
-    await api.delete(`/workflow/nodes/${row.id}/`)
-    ElMessage.success('删除成功')
-    fetchNodes()
-  } catch (error) {
-    ElMessage.error('删除失败')
-  }
+const handleDelete = (row) => {
+  nodes.value = nodes.value.filter(n => n.id !== row.id)
 }
 
 onMounted(() => {

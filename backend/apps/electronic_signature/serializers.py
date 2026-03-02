@@ -3,9 +3,48 @@
 """
 
 from rest_framework import serializers
-from .models import ElectronicFile, DepartmentSignature, FileRecipient, SignatureOperationLog
+from .models import ElectronicFile, DepartmentSignature, FileRecipient, SignatureOperationLog, ElectronicFileVersion, Folder
 from apps.rbac.serializers import DepartmentSerializer
 from apps.users.serializers import UserBriefSerializer
+
+
+class FolderSerializer(serializers.ModelSerializer):
+    """文件夹序列化器"""
+    creator_name = serializers.CharField(source='creator.real_name', read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    child_count = serializers.SerializerMethodField()
+    file_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Folder
+        fields = [
+            'id', 'name', 'parent', 'department', 'department_name', 
+            'creator', 'creator_name', 'child_count', 'file_count', 
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'creator', 'created_at', 'updated_at']
+
+    def get_child_count(self, obj):
+        return obj.children.count()
+
+    def get_file_count(self, obj):
+        return obj.files.count()
+
+    def validate_parent(self, value):
+        if value:
+            if value.get_depth() >= 5:
+                raise serializers.ValidationError("文件夹层级不能超过5层")
+        return value
+
+
+class ElectronicFileVersionSerializer(serializers.ModelSerializer):
+    """电子文件版本序列化器"""
+    uploader_name = serializers.CharField(source='uploader.real_name', read_only=True)
+    
+    class Meta:
+        model = ElectronicFileVersion
+        fields = ['id', 'version_number', 'file_obj', 'file_name', 'file_size', 'uploader', 'uploader_name', 'comment', 'created_at']
+        read_only_fields = ['created_at']
 
 
 class DepartmentSignatureSerializer(serializers.ModelSerializer):
@@ -26,13 +65,14 @@ class ElectronicFileListSerializer(serializers.ModelSerializer):
     signer = UserBriefSerializer(read_only=True)
     recipient_count = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
+    folder_name = serializers.CharField(source='folder.name', read_only=True)
     
     class Meta:
         model = ElectronicFile
         fields = [
             'id', 'title', 'description', 'file_name', 'file_size', 'file_size_display',
             'file_type', 'department', 'signature', 'signer', 'signed_at',
-            'status', 'created_at', 'recipient_count', 'unread_count'
+            'status', 'created_at', 'recipient_count', 'unread_count', 'folder', 'folder_name'
         ]
     
     def get_recipient_count(self, obj):
@@ -49,6 +89,8 @@ class ElectronicFileDetailSerializer(serializers.ModelSerializer):
     signer = UserBriefSerializer(read_only=True)
     recipients = serializers.SerializerMethodField()
     verification_result = serializers.SerializerMethodField()
+    versions = ElectronicFileVersionSerializer(many=True, read_only=True)
+    folder_info = FolderSerializer(source='folder', read_only=True)
     
     class Meta:
         model = ElectronicFile
@@ -56,7 +98,7 @@ class ElectronicFileDetailSerializer(serializers.ModelSerializer):
             'id', 'title', 'description', 'file', 'file_name', 'file_size', 'file_size_display',
             'file_type', 'content_type', 'department', 'signature', 'signer', 'signed_at',
             'signature_hash', 'status', 'created_at', 'updated_at', 'recipients',
-            'verification_result'
+            'verification_result', 'versions', 'folder', 'folder_info'
         ]
     
     def get_recipients(self, obj):
@@ -85,8 +127,22 @@ class ElectronicFileCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ElectronicFile
         fields = [
-            'id', 'title', 'description', 'file', 'department_id'
+            'id', 'title', 'description', 'file', 'department_id', 'folder'
         ]
+    
+    def validate_file(self, value):
+        # 限制文件大小为 50MB
+        max_size = 50 * 1024 * 1024
+        if value.size > max_size:
+            raise serializers.ValidationError('文件大小不能超过 50MB')
+            
+        # 限制文件格式
+        ext = value.name.split('.')[-1].lower()
+        allowed_extensions = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'jpg', 'jpeg', 'png', 'gif']
+        if ext not in allowed_extensions:
+            raise serializers.ValidationError(f'不支持的文件格式: {ext}。支持的格式: {", ".join(allowed_extensions)}')
+            
+        return value
     
     def create(self, validated_data):
         department_id = validated_data.pop('department_id')

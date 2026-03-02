@@ -73,6 +73,10 @@
         </div>
       </el-form-item>
       
+      <el-form-item v-if="uploadProgress > 0" label="上传进度">
+        <el-progress :percentage="uploadProgress" />
+      </el-form-item>
+      
       <el-form-item v-if="form.file && isImage(form.file.name)" label="文件预览">
         <div class="image-preview">
           <img :src="previewUrl" alt="文件预览" />
@@ -95,6 +99,7 @@ import { ref, reactive, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Upload, Document, Picture, Files, Delete } from '@element-plus/icons-vue'
 import api from '@/utils/api'
+import { ChunkedUploader } from '@/utils/chunkedUpload'
 
 const props = defineProps({
   visible: {
@@ -112,6 +117,7 @@ const loading = ref(false)
 const isDragOver = ref(false)
 const fileList = ref([])
 const departments = ref([])
+const uploadProgress = ref(0)
 
 const form = reactive({
   title: '',
@@ -270,26 +276,51 @@ const handleSubmit = async () => {
   await formRef.value.validate(async (valid) => {
     if (valid) {
       loading.value = true
+      uploadProgress.value = 0
       try {
-        const formData = new FormData()
-        formData.append('title', form.title)
-        formData.append('description', form.description)
-        formData.append('department_id', form.department_id)
-        formData.append('file', form.file)
+        const CHUNK_SIZE_THRESHOLD = 5 * 1024 * 1024 // 5MB 以上使用分片上传
         
-        await api.post('/electronic-signature/files/', formData, {
-          headers: {
-            'Content-Type': 'multipart/form-data'
-          }
-        })
+        if (form.file.size > CHUNK_SIZE_THRESHOLD) {
+          // 使用分片上传
+          const uploader = new ChunkedUploader(form.file, {
+            onProgress: (progress) => {
+              uploadProgress.value = progress.percent
+            }
+          })
+          
+          const uploadResult = await uploader.start()
+          
+          // 调用业务接口完成最终创建
+          await api.post('/electronic-signature/files/create_from_chunked/', {
+            upload_id: uploadResult.upload_id,
+            title: form.title,
+            description: form.description,
+            department_id: form.department_id
+          })
+        } else {
+          // 使用常规上传
+          const formData = new FormData()
+          formData.append('title', form.title)
+          formData.append('description', form.description)
+          formData.append('department_id', form.department_id)
+          formData.append('file', form.file)
+          
+          await api.post('/electronic-signature/files/', formData, {
+            headers: {
+              'Content-Type': 'multipart/form-data'
+            }
+          })
+        }
         
         ElMessage.success('上传成功')
         emit('update:visible', false)
         emit('success')
       } catch (e) {
+        console.error('Upload error:', e)
         ElMessage.error(e.response?.data?.error || '上传失败')
       } finally {
         loading.value = false
+        uploadProgress.value = 0
       }
     }
   })

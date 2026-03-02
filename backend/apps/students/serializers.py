@@ -135,6 +135,8 @@ class StudentStatusChangeSerializer(serializers.ModelSerializer):
     student_id = serializers.CharField(source='student.student_id', read_only=True)
     change_type_display = serializers.CharField(source='get_change_type_display', read_only=True)
     operator_name = serializers.CharField(source='operator.real_name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    approver_name = serializers.CharField(source='approver.real_name', read_only=True)
     
     class Meta:
         model = StudentStatusChange
@@ -142,9 +144,11 @@ class StudentStatusChangeSerializer(serializers.ModelSerializer):
             'id', 'student', 'student_name', 'student_id',
             'change_type', 'change_type_display', 'from_status', 'to_status',
             'reason', 'change_date', 'document_no', 'attachments',
-            'operator', 'operator_name', 'created_at'
+            'operator', 'operator_name', 'status', 'status_display',
+            'approver', 'approver_name', 'approval_comment', 'approval_date',
+            'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'approver', 'approval_date']
 
 
 class PoliticalStatusRecordSerializer(serializers.ModelSerializer):

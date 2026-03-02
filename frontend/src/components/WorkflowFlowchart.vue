@@ -9,6 +9,10 @@
       </defs>
 
       <g v-for="(node, index) in nodes" :key="node.id">
+        <!-- 开始节点标识 -->
+        <circle v-if="index === 0" :cx="getNodeX(index) - 30" :cy="getNodeY(index) + nodeHeight / 2" r="10" fill="#67C23A" />
+        <line v-if="index === 0" :x1="getNodeX(index) - 20" :y1="getNodeY(index) + nodeHeight / 2" :x2="getNodeX(index) - 10" :y2="getNodeY(index) + nodeHeight / 2" stroke="#909399" marker-end="url(#arrowhead)" />
+
         <!-- 节点连线 -->
         <line
           v-if="index < nodes.length - 1"
@@ -20,6 +24,10 @@
           stroke-width="2"
           marker-end="url(#arrowhead)"
         />
+
+        <!-- 结束节点标识 -->
+        <line v-if="index === nodes.length - 1" :x1="getNodeX(index) + nodeWidth" :y1="getNodeY(index) + nodeHeight / 2" :x2="getNodeX(index) + nodeWidth + 10" :y2="getNodeY(index) + nodeHeight / 2" stroke="#909399" marker-end="url(#arrowhead)" />
+        <circle v-if="index === nodes.length - 1" :cx="getNodeX(index) + nodeWidth + 30" :cy="getNodeY(index) + nodeHeight / 2" r="10" fill="#F56C6C" />
 
         <!-- 节点矩形 -->
         <rect
@@ -35,7 +43,7 @@
         <!-- 节点文字 -->
         <text
           :x="getNodeX(index) + nodeWidth / 2"
-          :y="getNodeY(index) + 25"
+          :y="getNodeY(index) + 22"
           text-anchor="middle"
           class="node-name"
         >
@@ -43,11 +51,20 @@
         </text>
         <text
           :x="getNodeX(index) + nodeWidth / 2"
-          :y="getNodeY(index) + 45"
+          :y="getNodeY(index) + 40"
           text-anchor="middle"
           class="node-type"
         >
-          {{ node.approver_type_display }}
+          {{ node.approver_type_display || getApproverTypeDisplay(node.approver_type) }}
+        </text>
+        <text
+          v-if="node.condition_expression"
+          :x="getNodeX(index) + nodeWidth / 2"
+          :y="getNodeY(index) + 54"
+          text-anchor="middle"
+          class="node-condition"
+        >
+          [有条件]
         </text>
       </g>
     </svg>
@@ -89,6 +106,16 @@ const getNodeX = (index) => {
 
 const getNodeY = (index) => {
   return padding
+}
+
+const getApproverTypeDisplay = (type) => {
+  const map = {
+    'user': '指定用户',
+    'role': '指定角色',
+    'department_leader': '部门负责人',
+    'creator': '创建人'
+  }
+  return map[type] || type
 }
 
 const getNodeStatusClass = (node) => {
@@ -137,6 +164,11 @@ const getNodeStatusClass = (node) => {
 .node-type {
   font-size: 12px;
   fill: #909399;
+}
+.node-condition {
+  font-size: 10px;
+  fill: #e6a23c;
+  font-weight: bold;
 }
 
 /* 状态样式 */

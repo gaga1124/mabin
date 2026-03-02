@@ -63,6 +63,52 @@ class DepartmentSignature(models.Model):
         super().save(*args, **kwargs)
 
 
+class Folder(models.Model):
+    """文件夹模型"""
+    name = models.CharField('文件夹名称', max_length=100)
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='children',
+        verbose_name='上级文件夹'
+    )
+    department = models.ForeignKey(
+        'rbac.Department',
+        on_delete=models.CASCADE,
+        related_name='folders',
+        verbose_name='所属部门'
+    )
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+    creator = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_folders',
+        verbose_name='创建人'
+    )
+
+    class Meta:
+        db_table = 'electronic_folders'
+        verbose_name = '文件夹'
+        verbose_name_plural = '文件夹'
+        unique_together = ['name', 'parent', 'department']
+
+    def __str__(self):
+        return self.name
+
+    def get_depth(self):
+        """计算文件夹深度"""
+        depth = 1
+        curr = self.parent
+        while curr:
+            depth += 1
+            curr = curr.parent
+        return depth
+
+
 class ElectronicFile(models.Model):
     """电子文件模型"""
     STATUS_CHOICES = [
@@ -86,6 +132,16 @@ class ElectronicFile(models.Model):
     file_size = models.PositiveIntegerField('文件大小', default=0)
     file_type = models.CharField('文件类型', max_length=20, choices=FILE_TYPE_CHOICES, default='other')
     content_type = models.CharField('MIME类型', max_length=100, blank=True)
+    
+    # 目录结构
+    folder = models.ForeignKey(
+        Folder,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='files',
+        verbose_name='所属文件夹'
+    )
     
     # 部门信息
     department = models.ForeignKey(
@@ -239,6 +295,40 @@ class ElectronicFile(models.Model):
             return f"{size / (1024 * 1024):.2f} MB"
         else:
             return f"{size / (1024 * 1024 * 1024):.2f} GB"
+
+
+class ElectronicFileVersion(models.Model):
+    """电子文件版本管理"""
+    file = models.ForeignKey(
+        ElectronicFile,
+        on_delete=models.CASCADE,
+        related_name='versions',
+        verbose_name='所属文件'
+    )
+    version_number = models.PositiveIntegerField('版本号')
+    file_obj = models.FileField('文件', upload_to=electronic_file_path)
+    file_name = models.CharField('原始文件名', max_length=255)
+    file_size = models.PositiveIntegerField('文件大小', default=0)
+    
+    uploader = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='uploaded_versions',
+        verbose_name='上传人'
+    )
+    comment = models.TextField('版本说明', blank=True)
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+
+    class Meta:
+        db_table = 'electronic_file_versions'
+        verbose_name = '文件版本'
+        verbose_name_plural = '文件版本'
+        ordering = ['-version_number']
+        unique_together = ['file', 'version_number']
+
+    def __str__(self):
+        return f"{self.file.title} - V{self.version_number}"
 
 
 class FileRecipient(models.Model):

@@ -53,3 +53,29 @@ class StudentAPITestCase(TestCase):
         self.client.force_authenticate(user=self.user)
         response = self.client.get(f'/api/students/{self.student.id}/records/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_student_status_change_approval(self):
+        """测试学籍变更审批流程"""
+        self.client.force_authenticate(user=self.user)
+        # 1. 提交敏感学籍变更（休学）
+        payload = {
+            'student': self.student.id,
+            'change_type': 'suspend',
+            'from_status': 'active',
+            'to_status': 'suspended',
+            'reason': '身体原因'
+        }
+        response = self.client.post('/api/students/status-changes/', payload)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['status'], 'pending') # 敏感操作应为待审批
+        
+        record_id = response.data['id']
+        
+        # 2. 超级管理员审批
+        admin_user = User.objects.create_superuser(username='admin', password='adminpass', email='admin@test.com')
+        self.client.force_authenticate(user=admin_user)
+        
+        approve_payload = {'action': 'approve', 'comment': '同意申请'}
+        response = self.client.post(f'/api/students/status-changes/{record_id}/approve/', approve_payload)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'approved')

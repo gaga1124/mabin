@@ -31,6 +31,33 @@ class TeacherSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at']
 
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get('request')
+        user = request.user if request else None
+        
+        # 如果不是管理员且不是本人，隐藏敏感信息
+        if user and not (user.is_superuser or user.has_role('admin') or user.id == instance.id):
+            sensitive_fields = ['phone', 'email', 'id_card', 'username']
+            for field in sensitive_fields:
+                if field in ret:
+                    # 部分隐藏手机号和邮箱
+                    if field == 'phone' and ret[field]:
+                        ret[field] = ret[field][:3] + '****' + ret[field][7:]
+                    elif field == 'email' and ret[field]:
+                        parts = ret[field].split('@')
+                        ret[field] = parts[0][:2] + '****@' + parts[1]
+                    else:
+                        ret[field] = '********'
+            
+            # 隐藏详细档案
+            if 'profile' in ret:
+                ret['profile'] = {
+                    'job_title': ret['profile'].get('job_title'),
+                    'employee_id': '********'
+                }
+        return ret
+
 
 class UserSerializer(serializers.ModelSerializer):
     """用户序列化器"""
@@ -172,9 +199,49 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(required=True, write_only=True)
     
     def validate(self, data):
-        user = authenticate(username=data['username'], password=data['password'])
+        username = data.get('username')
+        password = data.get('password')
+        
+        user = User.objects.filter(username=username).first()
+        
+        if user:
+            from django.utils import timezone
+            # 检查是否被锁定
+            if user.is_locked:
+                if user.locked_until and user.locked_until > timezone.now():
+                    remain_time = (user.locked_until - timezone.now()).seconds // 60
+                    raise serializers.ValidationError(f'账号已被锁定，请在 {remain_time} 分钟后重试')
+                else:
+                    # 自动解锁
+                    user.is_locked = False
+                    user.failed_login_attempts = 0
+                    user.locked_until = None
+                    user.save()
+
+        user = authenticate(username=username, password=password)
+        
         if not user:
+            # 记录失败尝试
+            target_user = User.objects.filter(username=username).first()
+            if target_user:
+                target_user.failed_login_attempts += 1
+                if target_user.failed_login_attempts >= 5:
+                    target_user.is_locked = True
+                    target_user.locked_until = timezone.now() + timezone.timedelta(minutes=30)
+                target_user.save()
+                
+                if target_user.is_locked:
+                    raise serializers.ValidationError('登录失败次数过多，账号已锁定30分钟')
+            
             raise serializers.ValidationError('用户名或密码错误')
+            
         if not user.is_active:
             raise serializers.ValidationError('账号已被禁用')
+            
+        # 登录成功，重置失败尝试
+        user.failed_login_attempts = 0
+        user.is_locked = False
+        user.locked_until = None
+        user.save()
+        
         return {'user': user}

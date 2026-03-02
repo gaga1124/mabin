@@ -94,6 +94,9 @@
     </div>
     
     <el-table :data="students" v-loading="loading" style="width: 100%" size="small" border>
+      <template #empty>
+        <el-empty description="暂无学生数据" />
+      </template>
       <el-table-column prop="student_id" label="学号" width="120" />
       <el-table-column prop="user_info.real_name" label="姓名" width="100" />
       <el-table-column prop="department_name" label="学院" />

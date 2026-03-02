@@ -91,13 +91,30 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-### 前端启动
+### 4. 初始化数据
 
 ```bash
-cd frontend
-npm install
-npm run dev
+python manage.py init_data
 ```
+
+### 5. 启动服务
+
+```bash
+python manage.py runserver
+```
+
+## 安全与生产环境规范
+
+1. **凭证管理**：生产环境严禁在 `settings.py` 中硬编码密码，请使用 `.env` 文件配合 `python-dotenv`。
+2. **Token 安全**：系统默认开启 HttpOnly Cookie 模式存储 JWT，有效防止 XSS 攻击。
+3. **数据审计**：关键业务操作（如学籍变更、系统维护）均会被 `OperationAuditLog` 记录。
+4. **分片上传**：大文件（>5MB）自动触发分片上传机制，确保高成功率。
+
+## 维护与脚本
+
+- **数据备份**：使用 `scripts/backup.sh`，支持环境变量配置与 7 天自动清理。
+- **CI/CD**：集成 GitHub Actions，自动执行单元测试与前端构建。
+- **系统维护**：管理员可通过 Web 后端触发数据初始化与测试数据生成。
 
 ## 开发阶段
 

@@ -209,9 +209,15 @@ const routes = [
       },
       // 权限管理
       {
-        path: 'rbac',
-        name: 'RBAC',
+        path: 'rbac/users',
+        name: 'UserList',
         component: () => import('@/views/rbac/UserList.vue'),
+        meta: { requiresAdmin: true }
+      },
+      {
+        path: 'rbac/audit-logs',
+        name: 'AuditLogs',
+        component: () => import('@/views/rbac/AuditLogs.vue'),
         meta: { requiresAdmin: true }
       },
       // 通知管理
